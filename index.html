@@ -2123,12 +2123,12 @@
                 class="w-full border border-slate-200 bg-slate-50 rounded-md px-3 py-2 text-sm text-slate-600">
             </div>
             <div id="dd-loc-id-wrap">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">LOC ID <span class="text-red-500">*</span></label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">LOC ID <span id="dd-loc-id-req" class="text-red-500">*</span></label>
               <input id="dd-loc-id" type="text" placeholder="Wajib diisi" autocomplete="off"
                 class="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
             </div>
             <div id="dd-no-vmc-wrap">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">NO VMC JUMPSTART</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">NO VMC JUMPSTART <span id="dd-no-vmc-req" class="hidden text-red-500">*</span></label>
               <!-- Combobox: ketik manual ATAU pilih dari daftar mesin RTD (sheet Inventory region tiket,
                    sesuai MACHINE TYPE yang dipilih). Daftar diisi ddRefreshRtdOptions(). -->
               <div class="relative">
@@ -2143,7 +2143,7 @@
               <div id="dd-no-vmc-hint" class="hidden text-[11px] text-slate-500 mt-1"></div>
             </div>
             <div id="dd-machine-type-wrap">
-              <label class="block text-xs font-semibold text-slate-700 mb-1">MACHINE TYPE (sent from WH)</label>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">MACHINE TYPE (sent from WH) <span id="dd-machine-type-req" class="hidden text-red-500">*</span></label>
               <select id="dd-machine-type" onchange="ddRefreshRtdOptions()"
                 class="w-full border border-slate-300 rounded-md px-3 py-2 text-sm">
                 <option value="">-- Pilih Machine Type --</option>
@@ -12717,11 +12717,36 @@
       // berjalan (WIB) & dikunci; label foto menjadi "Foto Finish". Untuk task non-Ad Hoc semua
       // dikembalikan seperti semula. Section yang ditoggle sendiri oleh openDispatchDeliveredModal
       // (checklist/vmsetting/machine exchange/prev assets) tidak disentuh di sini kecuali Ad Hoc.
+      // UPDATE (Nov 2026): task Ad Hoc (semua Region) SEKARANG juga menampilkan LOC ID, MACHINE TYPE (sent from WH)
+      // dan NO VMC JUMPSTART (dicatat ke sheet "Ad Hoc" kolom O / P / Q). Ketiganya WAJIB diisi, kecuali
+      // PRODUCT TYPE tiket (kolom F sheet "Ad Hoc") = RAW MATERIALS -> boleh kosong.
+      function _ddIsRawMaterials_(pt) {
+        return String(pt || '').replace(/\s+/g, ' ').trim().toUpperCase().indexOf('RAW MATERIAL') !== -1;
+      }
+      function _ddAdHocFieldsRequired_() {
+        return !!(_ddContext && _ddContext.isAdHoc && !_ddIsRawMaterials_(_ddContext.productType));
+      }
+
       function _applyDispatchDeliveredAdHocLayout_(isAdHoc) {
-        ['dd-loc-id-wrap', 'dd-no-vmc-wrap', 'dd-machine-type-wrap', 'dd-pic-wrap', 'dd-assets-section'].forEach(id => {
+        ['dd-pic-wrap', 'dd-assets-section'].forEach(id => {
           const el = document.getElementById(id);
           if (el) el.classList.toggle('hidden', !!isAdHoc);
         });
+        // LOC ID / NO VMC JUMPSTART / MACHINE TYPE selalu tampil (Ad Hoc maupun bukan);
+        // untuk Event ringkas disembunyikan lagi oleh _applyDispatchDeliveredEventSimpleLayout_.
+        ['dd-loc-id-wrap', 'dd-no-vmc-wrap', 'dd-machine-type-wrap'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.classList.remove('hidden');
+        });
+        const adHocReq = _ddAdHocFieldsRequired_();
+        const locReq = document.getElementById('dd-loc-id-req');
+        if (locReq) locReq.classList.toggle('hidden', !!isAdHoc && !adHocReq);
+        ['dd-no-vmc-req', 'dd-machine-type-req'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.classList.toggle('hidden', !adHocReq);
+        });
+        const locInput = document.getElementById('dd-loc-id');
+        if (locInput) locInput.placeholder = (isAdHoc && !adHocReq) ? 'Opsional (RAW MATERIALS)' : 'Wajib diisi';
         if (isAdHoc) {
           ['dd-prev-assets-section', 'dd-checklist-foto-section', 'dd-vmsetting-section', 'dd-machine-exchange-section'].forEach(id => {
             const el = document.getElementById(id);
@@ -13614,10 +13639,29 @@
         // kolom AB "LOC ID" sheet "Recap BAU" sesuai TICKET (lihat
         // _saveDispatchDeliveredNow_ di API_Inventory_URL.txt).
         const locIdVal = document.getElementById('dd-loc-id').value.trim();
-        if (!_ddContext.isAdHoc && !_ddContext.isEventSimple && !locIdVal) { // Ad Hoc & Event ringkas tidak memakai LOC ID
+        if (!_ddContext.isEventSimple && !_ddContext.isAdHoc && !locIdVal) { // Event ringkas tidak memakai LOC ID
           _setStatus(statusEl, 'error', 'LOC ID wajib diisi sebelum Simpan.');
           document.getElementById('dd-loc-id').focus();
           return;
+        }
+        // Task Ad Hoc: LOC ID, MACHINE TYPE (sent from WH), NO VMC JUMPSTART wajib terisi,
+        // KECUALI PRODUCT TYPE = RAW MATERIALS (server memverifikasi ulang dari sheet "Ad Hoc" kolom F).
+        if (_ddAdHocFieldsRequired_()) {
+          if (!locIdVal) {
+            _setStatus(statusEl, 'error', 'LOC ID wajib diisi sebelum Simpan.');
+            document.getElementById('dd-loc-id').focus();
+            return;
+          }
+          if (!document.getElementById('dd-machine-type').value.trim()) {
+            _setStatus(statusEl, 'error', 'MACHINE TYPE (sent from WH) wajib dipilih sebelum Simpan.');
+            document.getElementById('dd-machine-type').focus();
+            return;
+          }
+          if (!document.getElementById('dd-no-vmc').value.trim()) {
+            _setStatus(statusEl, 'error', 'NO VMC JUMPSTART wajib diisi sebelum Simpan.');
+            document.getElementById('dd-no-vmc').focus();
+            return;
+          }
         }
 
         // Kalau section Checklist Foto sedang tampil (ACTION PLAN "Delivery
@@ -13778,9 +13822,10 @@
             isAdHoc: !!_ddContext.isAdHoc,
             isEventSimple: !!_ddContext.isEventSimple,
             productType: _ddContext.productType || '',
-            locId: (_ddContext.isAdHoc || _ddContext.isEventSimple) ? '' : document.getElementById('dd-loc-id').value.trim(),
-            noVmcJumpstart: (_ddContext.isAdHoc || _ddContext.isEventSimple) ? '' : document.getElementById('dd-no-vmc').value,
-            machineType: (_ddContext.isAdHoc || _ddContext.isEventSimple) ? '' : document.getElementById('dd-machine-type').value,
+            // Ad Hoc ikut mengirim LOC ID / NO VMC / MACHINE TYPE (sheet "Ad Hoc" kolom O/P/Q); hanya Event ringkas yang kosong.
+            locId: _ddContext.isEventSimple ? '' : document.getElementById('dd-loc-id').value.trim(),
+            noVmcJumpstart: _ddContext.isEventSimple ? '' : document.getElementById('dd-no-vmc').value.trim(),
+            machineType: _ddContext.isEventSimple ? '' : document.getElementById('dd-machine-type').value,
             logisticsDetailRemark: document.getElementById('dd-remark').value,
             loadingDateActual: _ddToMDY_(document.getElementById('dd-loading-date-actual').value), // MM/DD/YYYY
             picDispatch: _ddContext.isAdHoc ? '' : document.getElementById('dd-pic-dispatch').value,
